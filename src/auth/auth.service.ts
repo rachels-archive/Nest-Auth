@@ -1,9 +1,15 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { SignupDto } from './dto/sign-up-dto';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from './schemas/user.schema';
 import { Model } from 'mongoose';
 import * as bcrypt from 'bcrypt';
+import { LoginDto } from './dto/login-dto';
 
 @Injectable()
 export class AuthService {
@@ -28,5 +34,30 @@ export class AuthService {
       name,
       password: hashedPassword,
     });
+  }
+
+  async login(credentials: LoginDto) {
+    const { email, password } = credentials;
+
+    // Check if user exists
+    const user = await this.UserModel.findOne({
+      email: email,
+    });
+
+    if (!user) {
+      throw new NotFoundException('Email has not been registered');
+    }
+
+    // Compare password
+    const isPasswordValid = await bcrypt.compare(password, user.password);
+
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    // TODO: Generate JWT tokens
+    return {
+      message: 'Success',
+    };
   }
 }
