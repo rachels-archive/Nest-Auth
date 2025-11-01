@@ -11,11 +11,16 @@ import { Model } from 'mongoose';
 import * as bcrypt from 'bcrypt';
 import { LoginDto } from './dto/login-dto';
 import { JwtService } from '@nestjs/jwt';
+import { JwtPayload } from 'src/types';
+import { RefreshToken } from './schemas/refresh-tokens.schema';
+import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
 export class AuthService {
   constructor(
-    @InjectModel(User.name) private UserModel: Model<User>,
+    @InjectModel(User.name) private readonly UserModel: Model<User>,
+    @InjectModel(RefreshToken.name)
+    private readonly RefreshTokenModel: Model<RefreshToken>,
     private readonly jwtService: JwtService,
   ) {}
   async register(signupData: SignupDto) {
@@ -59,9 +64,31 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    // TODO: Generate JWT tokens
-    return {
-      message: 'Success',
-    };
+    // Generate JWT tokens
+    return this.generateUserTokens(user._id.toString(), user.email);
+  }
+
+  async generateUserTokens(userId: string, email: string, role?: string) {
+    const payload: JwtPayload = { sub: userId, email, role };
+    const accessToken = this.jwtService.sign(payload);
+
+    const refreshToken = uuidv4();
+    await this.storeRefreshToken(userId, refreshToken);
+
+    return { accessToken, refreshToken };
+  }
+
+  async storeRefreshToken(userId: string, refreshToken: string) {
+    const hashedToken = await bcrypt.hash(refreshToken, 10); // hash token before storing
+
+    const expiresAt = new Date();
+    expiresAt.setDate(expiresAt.getDate() + 30); // e.g., token valid for 30 days
+
+    await this.RefreshTokenModel.create({
+      user: userId,
+      hashedToken,
+      expiresAt,
+      revoked: false,
+    });
   }
 }
