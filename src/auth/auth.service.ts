@@ -4,16 +4,17 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { SignupDto } from './dto/sign-up-dto';
+import { SignupDto } from './dto/sign-up.dto';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from './schemas/user.schema';
 import { Model } from 'mongoose';
 import * as bcrypt from 'bcrypt';
-import { LoginDto } from './dto/login-dto';
+import { LoginDto } from './dto/login.dto';
 import { JwtService } from '@nestjs/jwt';
 import { JwtPayload } from 'src/types';
 import { RefreshToken } from './schemas/refresh-tokens.schema';
 import { v4 as uuidv4 } from 'uuid';
+import { RefreshTokenDto } from './dto/refresh-token.dto';
 
 @Injectable()
 export class AuthService {
@@ -65,7 +66,12 @@ export class AuthService {
     }
 
     // Generate JWT tokens
-    return this.generateUserTokens(user._id.toString(), user.email);
+    const tokens = await this.generateUserTokens(
+      user._id.toString(),
+      user.email,
+    );
+
+    return { ...tokens, userId: user._id.toString() };
   }
 
   async generateUserTokens(userId: string, email: string, role?: string) {
@@ -78,6 +84,34 @@ export class AuthService {
     return { accessToken, refreshToken };
   }
 
+  async refreshToken(refreshTokenDto: RefreshTokenDto) {
+    const { refreshToken } = refreshTokenDto;
+
+    const storedToken = await this.RefreshTokenModel.findOne({
+      tokenId: refreshToken, // Look up by plain UUID
+      revoked: false,
+      expiresAt: { $gt: new Date() },
+    });
+
+    // Validate that the refresh token is valid
+    if (!storedToken) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    // Revoke the old refresh token
+    storedToken.revoked = true;
+    await storedToken.save();
+
+    // Get user details
+    const user = await this.UserModel.findById(storedToken.user);
+    if (!user) {
+      throw new UnauthorizedException('User not found');
+    }
+
+    // Generate new access and refresh tokens
+    return this.generateUserTokens(user._id.toString(), user.email);
+  }
+
   async storeRefreshToken(userId: string, refreshToken: string) {
     const hashedToken = await bcrypt.hash(refreshToken, 10); // hash token before storing
 
@@ -86,6 +120,7 @@ export class AuthService {
 
     await this.RefreshTokenModel.create({
       user: userId,
+      tokenId: refreshToken,
       hashedToken,
       expiresAt,
       revoked: false,

@@ -13,8 +13,15 @@ export class RefreshToken extends Document {
   user: Types.ObjectId;
 
   /**
-   * Securely stored hash of the refresh token (never store plaintext).
-   * Used to validate incoming tokens during refresh requests.
+   * Plain refresh token (UUID) used for lookup.
+   * This is the token sent to the client and used to find the token in the database.
+   */
+  @Prop({ required: true, unique: true })
+  tokenId: string;
+
+  /**
+   * Securely stored hash of the refresh token.
+   * Provides an additional layer of security (optional but recommended).
    */
   @Prop({ required: true })
   hashedToken: string;
@@ -41,7 +48,7 @@ export class RefreshToken extends Document {
 export const RefreshTokenSchema = SchemaFactory.createForClass(RefreshToken);
 
 /**
- * Compound index for efficient lookup of tokens by user and hash.
+ * Compound index for efficient lookup of tokens by user and tokenId.
  * Improves performance when validating or revoking tokens.
  */
-RefreshTokenSchema.index({ user: 1, hashedToken: 1 });
+RefreshTokenSchema.index({ user: 1, tokenId: 1 });
