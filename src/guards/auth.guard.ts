@@ -1,18 +1,22 @@
 import {
   CanActivate,
   ExecutionContext,
+  Injectable,
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
-import { JwtPayload } from 'src/types';
+import { JwtPayload, RequestWithUser } from '../types';
 
+@Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(private readonly jwtService: JwtService) {}
-  canActivate(context: ExecutionContext): boolean | Promise<boolean> {
-    const request: Request = context.switchToHttp().getRequest();
+  private readonly logger = new Logger(AuthGuard.name);
 
+  constructor(private readonly jwtService: JwtService) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const request = context.switchToHttp().getRequest<RequestWithUser>();
     const token = this.extractTokenFromHeader(request);
 
     if (!token) {
@@ -20,10 +24,10 @@ export class AuthGuard implements CanActivate {
     }
 
     try {
-      const payload: JwtPayload = this.jwtService.verify(token);
-      request['user'] = payload;
+      const payload = this.jwtService.verify<JwtPayload>(token);
+      request.user = payload;
     } catch (err) {
-      Logger.error('Token verification failed', err);
+      this.logger.error('Token verification failed', err);
       throw new UnauthorizedException('Invalid or expired token');
     }
 
@@ -31,7 +35,10 @@ export class AuthGuard implements CanActivate {
   }
 
   private extractTokenFromHeader(request: Request): string | undefined {
-    // The value of the Authorization header should be in the format: Bearer <token>
-    return request.headers.authorization?.split(' ')[1];
+    const authHeader = request.headers.authorization;
+    if (!authHeader) return undefined;
+
+    const [type, token] = authHeader.split(' ');
+    return type === 'Bearer' ? token : undefined;
   }
 }
